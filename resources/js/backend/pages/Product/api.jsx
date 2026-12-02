@@ -17,6 +17,13 @@ function buildProductPayload(data = {}) {
         cover_image: data.cover_image?.trim() || '',
         size_chart_image: data.size_chart_image?.trim() || '',
         size_chart_images: Array.isArray(data.size_chart_images) ? data.size_chart_images : [],
+        // path => 'all' | 'desktop' | 'mobile' for size charts already saved
+        size_chart_devices:
+            data.size_chart_devices && typeof data.size_chart_devices === 'object' && !Array.isArray(data.size_chart_devices)
+                ? data.size_chart_devices
+                : {},
+        // one device per new file, in the same order as sizeChartImageFiles
+        size_chart_upload_devices: Array.isArray(data.size_chart_upload_devices) ? data.size_chart_upload_devices : [],
         category_id: data.category_id ? Number(data.category_id) : null,
         subcategory_id: data.subcategory_id ? Number(data.subcategory_id) : null,
         grand_child_id: data.grand_child_id ? Number(data.grand_child_id) : null,

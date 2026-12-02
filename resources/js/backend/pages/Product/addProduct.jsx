@@ -3,6 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import { toast } from 'sonner';
 
 import AddForm from '@/components/products/addForm';
+import { getSizeChartFileKey, normalizeSizeChartDevice } from '@/components/products/SizeChartDeviceSelect';
 import { useAppContext } from '@/context/AppContext';
 import { fetchCategories } from '@/pages/Category/api';
 import { fetchColors } from '@/pages/Color/api';
@@ -93,6 +94,8 @@ export default function AddProduct() {
     const [galleryImageFiles, setGalleryImageFiles] = useState([]);
     const [productVideoFiles, setProductVideoFiles] = useState([]);
     const [sizeChartImageFiles, setSizeChartImageFiles] = useState([]);
+    // getSizeChartFileKey(file) => 'all' | 'desktop' | 'mobile'
+    const [sizeChartDeviceMap, setSizeChartDeviceMap] = useState({});
     const [colorSelectValue, setColorSelectValue] = useState('');
     const [sizeSelectValue, setSizeSelectValue] = useState('');
     const [selectedColors, setSelectedColors] = useState([]);
@@ -132,6 +135,7 @@ export default function AddProduct() {
             name: file.name,
             value: file.name,
             url: URL.createObjectURL(file),
+            deviceKey: getSizeChartFileKey(file),
         })),
         [sizeChartImageFiles],
     );
@@ -417,6 +421,16 @@ export default function AddProduct() {
     const handleRemoveSizeChartImage = (indexToRemove) => {
         setSizeChartImageFiles((previous) => previous.filter((_, index) => index !== indexToRemove));
     };
+    const handleSizeChartDeviceChange = (deviceKey, device) => {
+        if (!deviceKey) {
+            return;
+        }
+
+        setSizeChartDeviceMap((previous) => ({
+            ...previous,
+            [deviceKey]: normalizeSizeChartDevice(device),
+        }));
+    };
     const handleColorVariantSizeChartsChange = (color, selectedSizeChartIds) => {
         setColorVariantSizeChartMap((previous) => {
             const next = { ...previous };
@@ -639,6 +653,9 @@ export default function AddProduct() {
                 productVideoFiles,
                 sizeChartImageFiles,
                 clear_size_charts: sizeChartImageFiles.length === 0,
+                size_chart_upload_devices: sizeChartImageFiles.map(
+                    (file) => normalizeSizeChartDevice(sizeChartDeviceMap[getSizeChartFileKey(file)]),
+                ),
             });
 
             const joorPayload = {
@@ -733,6 +750,8 @@ export default function AddProduct() {
                     onSizeChartImageChange={handleSizeChartImageChange}
                     onRemoveSizeChartImage={handleRemoveSizeChartImage}
                     sizeChartPreviewItems={sizeChartPreviewItems}
+                    sizeChartDeviceMap={sizeChartDeviceMap}
+                    onSizeChartDeviceChange={handleSizeChartDeviceChange}
                     onSubmit={handleSubmit}
                     onCancel={() => navigate('/admin/products')}
                     isSubmitting={isSubmitting}

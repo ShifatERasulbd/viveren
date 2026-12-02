@@ -608,6 +608,10 @@ export default function SingleProductMainSection({
                                 product_composition: String(product?.product_composition || product?.composition || ''),
                                 size_chart_image: String(product?.size_chart_image || ''),
                                 size_chart_images: Array.isArray(product?.size_chart_images) ? product.size_chart_images : [],
+                                size_chart_devices:
+                                    product?.size_chart_devices && typeof product.size_chart_devices === 'object'
+                                        ? product.size_chart_devices
+                                        : {},
                                 color_variant_size_charts:
                                     product?.color_variant_size_charts && typeof product.color_variant_size_charts === 'object'
                                         ? product.color_variant_size_charts

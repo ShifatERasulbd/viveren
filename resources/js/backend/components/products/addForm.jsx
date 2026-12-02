@@ -13,6 +13,7 @@ import { Label } from '@/components/ui/label';
 import { Separator } from '@/components/ui/separator';
 import RichTextEditor from './richTextEditor';
 import ProductFeaturesRepeater from './ProductFeaturesRepeater';
+import SizeChartDeviceSelect, { getSizeChartDeviceLabel } from './SizeChartDeviceSelect';
 
 const FABRIC_OPTIONS = ['Flex Twill', 'Dual Skin Scuba', 'Aero Twill', 'Terra Soft'];
 
@@ -63,6 +64,8 @@ export default function AddForm({
     onSizeChartImageChange,
     onRemoveSizeChartImage,
     sizeChartPreviewItems = [],
+    sizeChartDeviceMap = {},
+    onSizeChartDeviceChange,
     galleryPreviewUrls = [],
     productVideoPreviewItems = [],
     onSubmit,
@@ -429,7 +432,9 @@ export default function AddForm({
                                     onChange={onSizeChartImageChange}
                                     disabled={isSubmitting}
                                 />
-                                <p className="text-xs text-muted-foreground">Upload one or more size charts for this product.</p>
+                                <p className="text-xs text-muted-foreground">
+                                    Upload one or more size chart images, then choose whether each one shows on desktop, mobile, or both.
+                                </p>
                                 {errors.size_chart_files && <p className="text-xs text-destructive">{errors.size_chart_files[0]}</p>}
                                 {sizeChartPreviewItems.length > 0 ? (
                                     <div className="grid grid-cols-2 gap-3 rounded-md border bg-muted/20 p-3 md:grid-cols-3">
@@ -439,6 +444,12 @@ export default function AddForm({
                                                     src={item.url}
                                                     alt={`Size chart preview ${index + 1}`}
                                                     className="h-28 w-full rounded bg-muted/30 object-contain"
+                                                />
+                                                <SizeChartDeviceSelect
+                                                    id={`size-chart-device-${item.id}`}
+                                                    value={sizeChartDeviceMap[item.deviceKey]}
+                                                    onChange={(device) => onSizeChartDeviceChange?.(item.deviceKey, device)}
+                                                    disabled={isSubmitting}
                                                 />
                                                 <Button
                                                     type="button"
@@ -1124,6 +1135,9 @@ export default function AddForm({
                                                     <p className="truncate text-xs font-medium" title={item.name}>
                                                         {item.name}
                                                     </p>
+                                                    <span className="inline-block rounded bg-muted px-1.5 py-0.5 text-[11px] font-medium">
+                                                        {getSizeChartDeviceLabel(sizeChartDeviceMap[item.deviceKey])}
+                                                    </span>
                                                     <p className="text-[11px] text-muted-foreground">
                                                         {isSelected ? 'Selected' : 'Click to select'}
                                                     </p>

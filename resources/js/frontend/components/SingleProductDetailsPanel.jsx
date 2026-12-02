@@ -97,6 +97,33 @@ function toOptionalImageUrl(path) {
     return `/${trimmed.replace(/^\/+/, '')}`;
 }
 
+// Same breakpoint the product gallery uses for phones.
+const MOBILE_SIZE_CHART_QUERY = '(max-width: 767px)';
+
+function isMobileViewport() {
+    return typeof window !== 'undefined' && Boolean(window.matchMedia?.(MOBILE_SIZE_CHART_QUERY).matches);
+}
+
+function useIsMobileViewport() {
+    const [isMobile, setIsMobile] = useState(isMobileViewport);
+
+    useEffect(() => {
+        if (typeof window === 'undefined' || !window.matchMedia) {
+            return undefined;
+        }
+
+        const mediaQuery = window.matchMedia(MOBILE_SIZE_CHART_QUERY);
+        const handleChange = () => setIsMobile(mediaQuery.matches);
+
+        handleChange();
+        mediaQuery.addEventListener('change', handleChange);
+
+        return () => mediaQuery.removeEventListener('change', handleChange);
+    }, []);
+
+    return isMobile;
+}
+
 function normalizeProductFeatures(value) {
     if (Array.isArray(value)) {
         return value
@@ -143,6 +170,9 @@ export default function SingleProductDetailsPanel({
 }) {
     const [openAccordionKey, setOpenAccordionKey] = useState('description');
     const [isSizeChartModalOpen, setIsSizeChartModalOpen] = useState(false);
+    // image url => width / height, read once the image loads, so the popup can match its shape
+    const [sizeChartRatios, setSizeChartRatios] = useState({});
+    const isMobile = useIsMobileViewport();
 
     const displayColors = Array.isArray(product.colors) && product.colors.length > 0
         ? product.colors
@@ -196,8 +226,28 @@ export default function SingleProductDetailsPanel({
         }
 
         const normalizedMapped = [...new Set(mappedItems.map((item) => toOptionalImageUrl(item)).filter(Boolean))];
-        return normalizedMapped;
-    }, [product?.color_variant_size_charts, selectedColor, colorRecords]);
+
+        // Each chart can be limited to desktop or mobile in the admin; unset means both.
+        const deviceByUrl = {};
+        const devices = product?.size_chart_devices && typeof product.size_chart_devices === 'object'
+            ? product.size_chart_devices
+            : {};
+        Object.entries(devices).forEach(([path, device]) => {
+            const url = toOptionalImageUrl(path);
+            if (url) {
+                deviceByUrl[url] = device;
+            }
+        });
+
+        const currentDevice = isMobile ? 'mobile' : 'desktop';
+        const forThisScreen = normalizedMapped.filter((url) => {
+            const device = deviceByUrl[url] || 'all';
+            return device === 'all' || device === currentDevice;
+        });
+
+        // If nothing is set up for this screen, show every chart rather than none.
+        return forThisScreen.length > 0 ? forThisScreen : normalizedMapped;
+    }, [product?.color_variant_size_charts, product?.size_chart_devices, selectedColor, colorRecords, isMobile]);
 
     const accordionItems = useMemo(() => {
         const items = [
@@ -218,6 +268,28 @@ export default function SingleProductDetailsPanel({
         () => normalizeProductFeatures(product?.product_features),
         [product?.product_features],
     );
+
+    function handleSizeChartLoad(image, event) {
+        const { naturalWidth, naturalHeight } = event.currentTarget;
+        if (!naturalWidth || !naturalHeight) {
+            return;
+        }
+
+        const ratio = naturalWidth / naturalHeight;
+        setSizeChartRatios((previous) => (previous[image] === ratio ? previous : { ...previous, [image]: ratio }));
+    }
+
+    function getSizeChartImageClass(image) {
+        if (hasMultipleSizeCharts) {
+            return 'block h-auto max-h-[72vh] w-full object-contain md:max-h-[74vh]';
+        }
+
+        // A single chart is sized from its own shape: as wide as the screen allows without
+        // passing 72vh (mobile) / 74vh (desktop) in height, so the popup has no empty margins.
+        return sizeChartRatios[image]
+            ? 'block h-auto w-[min(92vw,calc(72vh*var(--size-chart-ratio)))] md:w-[min(90vw,1600px,calc(74vh*var(--size-chart-ratio)))]'
+            : 'block h-auto max-h-[72vh] w-auto max-w-[92vw] md:max-h-[74vh] md:max-w-[90vw]';
+    }
 
     function toggleAccordionItem(key) {
         setOpenAccordionKey((previous) => (previous === key ? '' : key));
@@ -478,42 +550,56 @@ export default function SingleProductDetailsPanel({
 
             {isSizeChartModalOpen ? (
                 <div
-                    className="fixed inset-0 z-[120] flex items-start justify-center overflow-y-auto bg-black/65 px-4 py-8 sm:items-center sm:pt-12 lg:pt-16"
+                    className="fixed inset-0 z-[120] flex items-center justify-center overflow-y-auto bg-black/65 px-4 py-8 sm:pt-12 lg:pt-16"
                     onClick={() => setIsSizeChartModalOpen(false)}
                 >
                     <div
-                        className={`relative mt-6 w-[min(92vw,980px)] rounded-xl bg-white p-3 shadow-2xl sm:mt-0 sm:p-4 ${
-                            hasMultipleSizeCharts ? 'max-w-[92vw] lg:max-w-5xl' : 'max-w-[min(92vw,700px)]'
+                        className={`relative overflow-hidden rounded-xl bg-white shadow-2xl ${
+                            resolvedSizeChartImages.length === 0
+                                ? 'w-[min(92vw,520px)] p-4'
+                                : hasMultipleSizeCharts
+                                    ? 'w-[min(92vw,980px)] md:w-[min(90vw,1600px)]'
+                                    : 'w-fit'
                         }`}
+                        role="dialog"
+                        aria-modal="true"
+                        aria-label="Size chart"
                         onClick={(event) => event.stopPropagation()}
                     >
-                        <button
-                            type="button"
-                            onClick={() => setIsSizeChartModalOpen(false)}
-                            className="absolute right-3 top-3 inline-flex h-8 w-8 items-center justify-center rounded-full border border-zinc-300 text-lg text-zinc-700 transition hover:bg-zinc-100"
-                            aria-label="Close size chart"
-                        >
-                            x
-                        </button>
-
-                        <h3 className="mb-3 pr-10 text-[1.05rem] font-semibold text-zinc-900">Size Chart</h3>
-
-                        {resolvedSizeChartImages.length > 0 ? (
-                            <div className="max-h-[78vh] overflow-auto rounded-lg border border-zinc-200 bg-zinc-50 p-2 sm:p-3">
-                                <div className={`grid gap-3 ${hasMultipleSizeCharts ? 'grid-cols-1 lg:grid-cols-2' : 'grid-cols-1'}`}>
-                                    {resolvedSizeChartImages.map((image, index) => (
-                                        <img
-                                            key={`${image}-${index}`}
-                                            src={image}
-                                            alt={`Product size chart ${index + 1}`}
-                                            className="mx-auto block h-auto max-h-[72vh] w-auto max-w-full rounded-md object-contain"
-                                        />
-                                    ))}
+                        <div className="relative">
+                            {resolvedSizeChartImages.length > 0 ? (
+                                <div className="max-h-[78vh] overflow-auto">
+                                    <div className={`grid gap-3 ${hasMultipleSizeCharts ? 'grid-cols-1 lg:grid-cols-2' : 'grid-cols-1'}`}>
+                                        {resolvedSizeChartImages.map((image, index) => (
+                                            <img
+                                                key={`${image}-${index}`}
+                                                src={image}
+                                                alt={`Product size chart ${index + 1}`}
+                                                onLoad={(event) => handleSizeChartLoad(image, event)}
+                                                style={sizeChartRatios[image] ? { '--size-chart-ratio': sizeChartRatios[image] } : undefined}
+                                                className={getSizeChartImageClass(image)}
+                                            />
+                                        ))}
+                                    </div>
                                 </div>
-                            </div>
-                        ) : (
-                            <p className="text-sm text-zinc-500">No size chart available for this color variant.</p>
-                        )}
+                            ) : (
+                                <p className="py-2 pr-12 text-sm text-zinc-500">No size chart available for this color variant.</p>
+                            )}
+
+                            {/* Sits on the chart's top-right corner; outside the scroll area so it stays put. */}
+                            <button
+                                type="button"
+                                onClick={() => setIsSizeChartModalOpen(false)}
+                                className={`absolute z-10 inline-flex h-9 w-9 items-center justify-center rounded-full border border-zinc-300 bg-white/90 text-zinc-700 shadow-md transition hover:bg-white ${
+                                    resolvedSizeChartImages.length > 0 ? 'right-3 top-3 md:right-4 md:top-4' : 'right-0 top-0'
+                                }`}
+                                aria-label="Close size chart"
+                            >
+                                <svg viewBox="0 0 24 24" className="size-4" aria-hidden="true">
+                                    <path d="M6 6l12 12M18 6L6 18" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" />
+                                </svg>
+                            </button>
+                        </div>
                     </div>
                 </div>
             ) : null}

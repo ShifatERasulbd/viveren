@@ -24,6 +24,11 @@ class ProductController extends Controller
 {
     public const FABRIC_OPTIONS = ['Flex Twill', 'Dual Skin Scuba', 'Aero Twill', 'Terra Soft'];
 
+    // Which screen a size chart image is shown on in the storefront.
+    public const SIZE_CHART_DEVICES = ['all', 'desktop', 'mobile'];
+
+    private ?bool $hasSizeChartDevicesColumn = null;
+
     public function __construct(private readonly JoorService $joorService)
     {
     }
@@ -76,6 +81,10 @@ class ProductController extends Controller
 
         if (Schema::hasColumn('products', 'slug')) {
             $columns[] = 'slug';
+        }
+
+        if ($this->hasSizeChartDevicesColumn()) {
+            $columns[] = 'size_chart_devices';
         }
 
         $products = Product::select($columns)
@@ -147,6 +156,10 @@ class ProductController extends Controller
 
         if (Schema::hasColumn('products', 'slug')) {
             $columns[] = 'slug';
+        }
+
+        if ($this->hasSizeChartDevicesColumn()) {
+            $columns[] = 'size_chart_devices';
         }
 
         $attachedProductIds = $this->getNewArrivalsProductIds();
@@ -230,6 +243,10 @@ class ProductController extends Controller
         $columns[] = 'related_product_ids';
     }
 
+    if ($this->hasSizeChartDevicesColumn()) {
+        $columns[] = 'size_chart_devices';
+    }
+
     $products = Product::query()
         ->select($columns)
         ->when(Schema::hasColumn('products', 'is_active'), fn ($query) => $query->where('is_active', true))
@@ -257,7 +274,7 @@ class ProductController extends Controller
     public function store(Request $request): JsonResponse
     {
         $this->normalizeBooleanFields($request, ['show_on_best_sellers']);
-        $this->normalizeJsonFields($request, ['variant_rows', 'color_variant_images', 'color_variant_videos', 'color_variant_size_charts', 'size_chart_images', 'product_features', 'combo_product_ids', 'related_product_ids']);
+        $this->normalizeJsonFields($request, ['variant_rows', 'color_variant_images', 'color_variant_videos', 'color_variant_size_charts', 'size_chart_images', 'size_chart_devices', 'size_chart_upload_devices', 'product_features', 'combo_product_ids', 'related_product_ids']);
 
         $validated = $request->validate([
             'name' => 'required|string|max:255',
@@ -284,6 +301,9 @@ class ProductController extends Controller
             'size_chart_image_file' => 'nullable|image|mimes:jpeg,jpg,png,webp',
             'size_chart_files' => 'nullable|array',
             'size_chart_files.*' => 'image|mimes:jpeg,jpg,png,webp',
+            'size_chart_devices' => 'nullable|array',
+            'size_chart_upload_devices' => 'nullable|array',
+            'size_chart_upload_devices.*' => ['nullable', 'string', Rule::in(self::SIZE_CHART_DEVICES)],
             'image_gallery' => 'nullable|array',
             'image_gallery.*' => 'image|mimes:jpeg,jpg,png,webp',
             'product_videos' => 'nullable|array',
@@ -351,6 +371,12 @@ class ProductController extends Controller
         $finalSizeCharts = array_values(array_unique(array_merge($manualSizeCharts, $uploadedSizeChartResult['paths'])));
         $validated['size_chart_images'] = $finalSizeCharts;
         $validated['size_chart_image'] = $finalSizeCharts[0] ?? null;
+        $this->applySizeChartDevices(
+            $validated,
+            $finalSizeCharts,
+            $request->input('size_chart_devices'),
+            $uploadedSizeChartResult['devices'],
+        );
         $validated['color'] = $this->normalizeColorSelectionValue($validated['color'] ?? '');
         $validated['size'] = $this->normalizeSizeSelectionValue($validated['size'] ?? '');
         $validated['variant_rows'] = $this->normalizeVariantRows($validated['variant_rows'] ?? []);
@@ -442,7 +468,7 @@ class ProductController extends Controller
         }
 
         $this->normalizeBooleanFields($request, ['show_on_best_sellers', 'clear_gallery', 'clear_videos', 'clear_size_charts']);
-        $this->normalizeJsonFields($request, ['variant_rows', 'color_variant_images', 'color_variant_videos', 'color_variant_size_charts', 'size_chart_images', 'product_features', 'image_gallery_existing', 'product_videos_existing', 'size_chart_images_existing', 'combo_product_ids', 'related_product_ids']);
+        $this->normalizeJsonFields($request, ['variant_rows', 'color_variant_images', 'color_variant_videos', 'color_variant_size_charts', 'size_chart_images', 'size_chart_devices', 'size_chart_upload_devices', 'product_features', 'image_gallery_existing', 'product_videos_existing', 'size_chart_images_existing', 'combo_product_ids', 'related_product_ids']);
 
         $validated = $request->validate([
             'name' => 'required|string|max:255',
@@ -476,6 +502,9 @@ class ProductController extends Controller
             'size_chart_images_existing' => 'nullable|array',
             'size_chart_images_existing.*' => 'nullable|string',
             'clear_size_charts' => 'nullable|boolean',
+            'size_chart_devices' => 'nullable|array',
+            'size_chart_upload_devices' => 'nullable|array',
+            'size_chart_upload_devices.*' => ['nullable', 'string', Rule::in(self::SIZE_CHART_DEVICES)],
             'image_gallery' => 'nullable|array',
             'image_gallery.*' => 'image|mimes:jpeg,jpg,png,webp',
             'image_gallery_existing' => 'nullable|array',
@@ -544,6 +573,13 @@ class ProductController extends Controller
 
         $validated['size_chart_images'] = $finalSizeCharts;
         $validated['size_chart_image'] = $finalSizeCharts[0] ?? null;
+        $this->applySizeChartDevices(
+            $validated,
+            $finalSizeCharts,
+            $request->input('size_chart_devices'),
+            $uploadedSizeChartResult['devices'],
+            $productModel->size_chart_devices ?? [],
+        );
 
         $existingGallery = $request->boolean('clear_gallery')
             ? []
@@ -838,11 +874,16 @@ class ProductController extends Controller
     {
         $uploaded = [];
         $nameMap = [];
+        $devices = [];
+
+        // One device per file, in the same order as size_chart_files[].
+        $uploadDevices = $request->input('size_chart_upload_devices');
+        $uploadDevices = is_array($uploadDevices) ? array_values($uploadDevices) : [];
 
         if ($request->hasFile('size_chart_files')) {
             $files = $request->file('size_chart_files');
 
-            foreach ($files as $file) {
+            foreach (array_values($files) as $index => $file) {
                 if (! $file) {
                     continue;
                 }
@@ -850,6 +891,7 @@ class ProductController extends Controller
                 $originalName = (string) $file->getClientOriginalName();
                 $publicPath = $this->storeUploadedFileToPublic($file, 'uploads/products/size-charts');
                 $uploaded[] = $publicPath;
+                $devices[$publicPath] = $uploadDevices[$index] ?? 'all';
 
                 if ($originalName !== '') {
                     $nameMap[$originalName] = $publicPath;
@@ -873,7 +915,50 @@ class ProductController extends Controller
         return [
             'paths' => array_values(array_unique($uploaded)),
             'name_map' => $nameMap,
+            'devices' => $devices,
         ];
+    }
+
+    /**
+     * Sets size_chart_devices on the payload: a path => device map covering every
+     * size chart the product keeps. A new upload uses the device picked beside it in
+     * the form; any other chart uses the device sent for its path, then the one
+     * already saved, then "all".
+     */
+    private function applySizeChartDevices(
+        array &$validated,
+        array $finalSizeCharts,
+        mixed $requested,
+        array $uploadedDevices,
+        mixed $previous = [],
+    ): void {
+        unset($validated['size_chart_upload_devices']);
+
+        if (! $this->hasSizeChartDevicesColumn()) {
+            unset($validated['size_chart_devices']);
+
+            return;
+        }
+
+        $requested = is_array($requested) ? $requested : [];
+        $previous = is_array($previous) ? $previous : [];
+        $resolved = [];
+
+        foreach ($finalSizeCharts as $path) {
+            if (! is_string($path) || trim($path) === '') {
+                continue;
+            }
+
+            $device = $uploadedDevices[$path] ?? $requested[$path] ?? $previous[$path] ?? 'all';
+            $resolved[$path] = in_array($device, self::SIZE_CHART_DEVICES, true) ? $device : 'all';
+        }
+
+        $validated['size_chart_devices'] = $resolved;
+    }
+
+    private function hasSizeChartDevicesColumn(): bool
+    {
+        return $this->hasSizeChartDevicesColumn ??= Schema::hasColumn('products', 'size_chart_devices');
     }
 
     private function uploadImageGallery(Request $request): array

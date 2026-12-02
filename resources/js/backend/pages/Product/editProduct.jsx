@@ -3,6 +3,7 @@ import { useLocation, useNavigate, useParams } from 'react-router-dom';
 import { toast } from 'sonner';
 
 import EditForm from '@/components/products/editForm';
+import { getSizeChartFileKey, normalizeSizeChartDevice } from '@/components/products/SizeChartDeviceSelect';
 import { useAppContext } from '@/context/AppContext';
 import { fetchCategories } from '@/pages/Category/api';
 import { fetchColors } from '@/pages/Color/api';
@@ -125,6 +126,8 @@ export default function EditProduct() {
     const [newProductVideoFiles, setNewProductVideoFiles] = useState([]);
     const [existingSizeChartImages, setExistingSizeChartImages] = useState([]);
     const [newSizeChartImageFiles, setNewSizeChartImageFiles] = useState([]);
+    // deviceKey (saved path, or getSizeChartFileKey for a new file) => 'all' | 'desktop' | 'mobile'
+    const [sizeChartDeviceMap, setSizeChartDeviceMap] = useState({});
     const [colorVariantImageMap, setColorVariantImageMap] = useState({});
     const [colorVariantVideoMap, setColorVariantVideoMap] = useState({});
     const [colorVariantSizeChartMap, setColorVariantSizeChartMap] = useState({});
@@ -296,6 +299,7 @@ export default function EditProduct() {
                 value: url,
                 url,
                 source: 'existing',
+                deviceKey: url,
             };
         });
 
@@ -305,6 +309,7 @@ export default function EditProduct() {
             value: file.name,
             url: URL.createObjectURL(file),
             source: 'new',
+            deviceKey: getSizeChartFileKey(file),
         }));
 
         return [...existing, ...fresh];
@@ -473,6 +478,11 @@ export default function EditProduct() {
                         Array.isArray(data?.size_chart_images)
                             ? data.size_chart_images
                             : (data?.size_chart_image ? [data.size_chart_image] : []),
+                    );
+                    setSizeChartDeviceMap(
+                        data?.size_chart_devices && typeof data.size_chart_devices === 'object' && !Array.isArray(data.size_chart_devices)
+                            ? data.size_chart_devices
+                            : {},
                     );
                     setColorVariantImageMap(
                         data?.color_variant_images && typeof data.color_variant_images === 'object'
@@ -1095,6 +1105,17 @@ export default function EditProduct() {
         }));
     };
 
+    const handleSizeChartDeviceChange = (deviceKey, device) => {
+        if (!deviceKey) {
+            return;
+        }
+
+        setSizeChartDeviceMap((previous) => ({
+            ...previous,
+            [deviceKey]: normalizeSizeChartDevice(device),
+        }));
+    };
+
     const handleColorVariantImagesChange = (color, selectedValues) => {
         setColorVariantImageMap((previous) => {
             const next = { ...(previous || {}) };
@@ -1240,6 +1261,12 @@ export default function EditProduct() {
                 sizeChartImageFiles: newSizeChartImageFiles,
                 size_chart_images_existing: existingSizeChartImages,
                 clear_size_charts: existingSizeChartImages.length === 0 && newSizeChartImageFiles.length === 0,
+                size_chart_devices: Object.fromEntries(
+                    existingSizeChartImages.map((url) => [url, normalizeSizeChartDevice(sizeChartDeviceMap[url])]),
+                ),
+                size_chart_upload_devices: newSizeChartImageFiles.map(
+                    (file) => normalizeSizeChartDevice(sizeChartDeviceMap[getSizeChartFileKey(file)]),
+                ),
             });
 
             const joorPayload = {
@@ -1347,6 +1374,8 @@ export default function EditProduct() {
                     onSizeChartImageChange={handleSizeChartImageChange}
                     onRemoveSizeChartImage={handleRemoveSizeChartImage}
                     sizeChartPreviewItems={sizeChartPreviewItems}
+                    sizeChartDeviceMap={sizeChartDeviceMap}
+                    onSizeChartDeviceChange={handleSizeChartDeviceChange}
                     onChange={handleChange}
                     onSubmit={handleSubmit}
                     onCancel={() => navigate('/admin/products')}
